@@ -29,17 +29,21 @@ if not api_key:
 
 history = st.session_state.setdefault("history", [])
 for message in history:
-    st.chat_message(message["role"]).markdown(message["content"])
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        if message.get("note"):
+            st.caption(message["note"])
 
 prompt = st.chat_input("e.g. 3 days in Jaipur this weekend, I love food and forts", max_chars=1000)
 if prompt:
     history.append({"role": "user", "content": prompt})
     st.chat_message("user").markdown(prompt)
     with st.chat_message("assistant"):
+        used = []
         try:
             with st.spinner("Checking the weather and planning..."):
                 client = groq.Groq(api_key=api_key)
-                answer = run_agent(client, history, setting("GROQ_MODEL", DEFAULT_MODEL))
+                answer = run_agent(client, history, setting("GROQ_MODEL", DEFAULT_MODEL), used)
         except groq.RateLimitError:
             answer = "The free limit is used up for now. Please wait a minute and try again."
         except groq.AuthenticationError:
@@ -48,4 +52,9 @@ if prompt:
             logging.exception("Groq request failed")
             answer = "Something went wrong reaching the model. Please try again."
         st.markdown(answer)
-    history.append({"role": "assistant", "content": answer})
+        note = ""
+        if used:
+            live = any("forecast" in result for result in used)
+            note = "✅ Live forecast checked" if live else "⚠️ Live forecast unavailable, so weather is not confirmed"
+            st.caption(note)
+    history.append({"role": "assistant", "content": answer, "note": note})

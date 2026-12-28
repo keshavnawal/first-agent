@@ -1,4 +1,6 @@
 """The agent's tools: plain Python functions the model can ask us to run."""
+from datetime import date
+
 import requests
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -33,8 +35,8 @@ def get_weather(city: str) -> dict:
 
     # One short line per day keeps token use low on the free plan.
     days = [
-        f"{date}: {low} to {high} C, rain chance {rain}%"
-        for date, high, low, rain in zip(
+        f"{date.fromisoformat(day):%a %d %b %Y}: {low} to {high} C, rain chance {rain}%"
+        for day, high, low, rain in zip(
             daily["time"],
             daily["temperature_2m_max"],
             daily["temperature_2m_min"],

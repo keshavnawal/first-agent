@@ -60,7 +60,7 @@ def test_weather_formats_days(monkeypatch):
         tools.requests, "get",
         lambda *a, **k: NS(raise_for_status=lambda: None, json=lambda p=payloads.pop(0): p),
     )
-    assert tools.get_weather("Jaipur")["forecast"] == ["2027-01-01: 9 to 24 C, rain chance 0%"]
+    assert tools.get_weather("Jaipur")["forecast"] == ["Fri 01 Jan 2027: 9 to 24 C, rain chance 0%"]
 
 
 def test_page_without_key_explains_what_to_do(monkeypatch):
@@ -68,3 +68,12 @@ def test_page_without_key_explains_what_to_do(monkeypatch):
     page = AppTest.from_file("../app.py").run()
     assert not page.exception
     assert "GROQ_API_KEY" in page.info[0].value
+
+
+def test_model_gets_weekdays_and_no_extra_fields():
+    client = FakeClient([answer("ok")])
+    agent.run_agent(client, [{"role": "user", "content": "x", "note": "n"}])
+    system, user = client.seen[0]
+    assert agent.calendar(agent.date(2026, 12, 28)).startswith("Tue 29 Dec 2026, Wed 30 Dec 2026")
+    assert "Upcoming dates:" in system["content"]
+    assert set(user) == {"role", "content"}
