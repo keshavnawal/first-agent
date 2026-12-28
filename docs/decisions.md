@@ -9,7 +9,7 @@ reads the results, and repeats until it can answer.
 ## Constraint
 Free only: no paid APIs, no paid hosting, no credit card. If a sign-up asks for a card, we stop and pick something else.
 
-## 1. Topic (open)
+## 1. Topic (chosen: C, travel planner)
 | Option | Tools it needs | Difficulty | Note |
 |---|---|---|---|
 | **A. Expense tracker** (recommended) | add, list, total expenses | Easy | All tools are our own code, so results are easy to check |
@@ -17,14 +17,14 @@ Free only: no paid APIs, no paid hosting, no credit card. If a sign-up asks for 
 | C. Travel planner | weather lookup, save trip | Medium | Depends on an outside weather service |
 | D. Blog writer | web search, save draft | Medium | Free search is less reliable; uses many tokens |
 
-## 2. Model (open)
+## 2. Model (chosen: Groq)
 | Option | Cost | Note |
 |---|---|---|
 | **Groq free plan** (recommended) | Free | Supports tool calling on its open models; hostable |
 | Gemini API free tier | Free | Free-tier data may be used by Google; don't enter sensitive data |
 | Ollama (on your computer) | Free | Private, but needs a capable machine and can't easily be hosted free |
 
-## 3. Framework (open)
+## 3. Framework (chosen: plain Python)
 | Option | Note |
 |---|---|
 | **Plain Python, our own loop** (recommended) | About 50 lines; you see every step |
@@ -38,7 +38,7 @@ Free only: no paid APIs, no paid hosting, no credit card. If a sign-up asks for 
 | Free hosted database | Your data, after deployment | Step 4, only if needed |
 | Vector database | Search by meaning over lots of text | Not needed here |
 
-## 5. Hosting (proposed)
+## 5. Hosting (chosen: Streamlit)
 Streamlit Community Cloud: free, deploys from GitHub.
 - The app sleeps when idle.
 - Files written by the app are not permanent there, so a JSON file can be wiped on restart.
@@ -51,8 +51,3 @@ Third-party sites disagree; confirm in your own account after signing up.
 - Gemini: reports range from 20 to 1,500 requests/day.
 - One question to an agent usually costs 2 or more requests.
 
-## Roadmap
-1. Chat with the model in the terminal
-2. Add tools and the agent loop
-3. Add file memory
-4. Add a web page and deploy
