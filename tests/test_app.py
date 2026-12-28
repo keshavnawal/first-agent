@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 import agent
 import media
 import plan
+import stays
 import tools
 
 
@@ -82,7 +83,7 @@ def test_model_gets_weekdays_and_no_extra_fields():
     assert set(user) == {"role", "content"}
 
 
-STOP = {"place": "Amber Fort", "note": "Explore"}
+STOP = {"place": "Amber Fort", "note": "Explore", "alt": "Jaigarh Fort"}
 DAY = {"date": "2027-01-01", "title": "Forts", "morning": STOP, "afternoon": STOP, "evening": STOP, "food": "Kachori"}
 
 
@@ -112,6 +113,7 @@ def test_photo_match_rejects_other_places():
 def test_page_shows_form_then_plan_cards(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test")
     monkeypatch.setattr("media.find_place", lambda place, city="": {})
+    monkeypatch.setattr("stays.find_stays", lambda city: {"Hostels": [{"name": "Zed Hostel", "stars": "", "website": ""}]})
     monkeypatch.setattr("groq.Groq", lambda api_key: FakeClient([plan_request({"city": "Jaipur", "days": [DAY]})]))
     page = AppTest.from_file("../app.py", default_timeout=20).run()
     page.text_input[0].input("Jaipur")
@@ -119,6 +121,12 @@ def test_page_shows_form_then_plan_cards(monkeypatch):
     assert not page.exception
     assert any("Amber Fort" in m.value for m in page.markdown)
     assert "Rainy day" in " ".join(b.label for b in page.button)
+    page.toggle[0].set_value(True).run()
+    glance = next(m.value for m in page.markdown if m.value.startswith("| Day"))
+    assert "Jaigarh Fort" in glance
+    next(b for b in page.button if b.label == "Pick").click().run()
+    assert any("Stay:** Zed Hostel" in m.value for m in page.markdown)
+    assert not page.exception
 
 
 def test_photo_lookup_reads_image_and_location(monkeypatch):
@@ -127,3 +135,17 @@ def test_photo_lookup_reads_image_and_location(monkeypatch):
     monkeypatch.setattr(media.requests, "get", lambda *a, **k: NS(
         raise_for_status=lambda: None, json=lambda: {"query": {"pages": {"1": page}}}))
     assert media.find_place("Hawa Mahal", "Jaipur") == {"page": "u", "image": "i", "lat": 26.9, "lon": 75.8}
+
+
+def test_stays_are_grouped_and_unnamed_or_unsafe_ones_dropped():
+    groups = stays.parse_stays([
+        {"tags": {"tourism": "hostel", "name": "B", "website": "javascript:x"}},
+        {"tags": {"tourism": "hotel", "name": "A", "stars": "4"}},
+        {"tags": {"tourism": "hotel"}},
+    ])
+    assert list(groups) == ["Hotels", "Hostels"]
+    assert groups["Hostels"][0]["website"] == ""
+
+
+def test_names_cannot_inject_links():
+    assert "](http" not in plan.escape("[x](http://bad)")

@@ -1,5 +1,6 @@
 """The shape of a trip plan, and helpers that work on it."""
-from datetime import date
+import re
+from datetime import date, timedelta
 from urllib.parse import quote_plus
 
 SLOTS = ("morning", "afternoon", "evening")
@@ -9,8 +10,9 @@ _STOP = {
     "properties": {
         "place": {"type": "string", "description": "Name of one real place, nothing else"},
         "note": {"type": "string", "description": "What to do there, at most 15 words"},
+        "alt": {"type": "string", "description": "A different real place the user could swap in"},
     },
-    "required": ["place", "note"],
+    "required": ["place", "note", "alt"],
 }
 
 PLAN_TOOL = {
@@ -53,7 +55,8 @@ def clean_plan(raw: dict) -> dict | None:
                 "date": str(day["date"]),
                 "title": str(day.get("title", "")),
                 "food": str(day.get("food", "")),
-                **{s: {"place": str(day[s]["place"]), "note": str(day[s].get("note", ""))} for s in SLOTS},
+                **{s: {key: str(day[s].get(key, "")) if key != "place" else str(day[s]["place"]) for key in ("place", "note", "alt")}
+                   for s in SLOTS},
             }
             for day in raw["days"][:5]
         ]
@@ -83,6 +86,19 @@ def weather_for(day_iso: str, results: list) -> str:
             if line.startswith(prefix):
                 return line[len(prefix):].strip()
     return ""
+
+
+def escape(text: str) -> str:
+    """Names come from the model or public map data, so show them as plain text."""
+    return re.sub(r"([\\`*_\[\]()<>#|!$~])", r"\\\1", text)
+
+
+def end_date(day_iso: str) -> str:
+    """Check-out is the morning after the last day."""
+    try:
+        return (date.fromisoformat(day_iso) + timedelta(days=1)).isoformat()
+    except ValueError:
+        return ""
 
 
 def as_text(plan: dict) -> str:

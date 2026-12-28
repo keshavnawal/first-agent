@@ -1,7 +1,15 @@
+# No "base" here, so the app follows the device's light or dark setting.
+# It can also be switched from the menu (top right) under Settings.
 [theme]
-base = "light"
 primaryColor = "#E8590C"
+baseRadius = "large"
+
+[theme.light]
 backgroundColor = "#FFFBF5"
 secondaryBackgroundColor = "#FFF0E0"
 textColor = "#2B2118"
-baseRadius = "large"
+
+[theme.dark]
+backgroundColor = "#161210"
+secondaryBackgroundColor = "#2A211C"
+textColor = "#F6EDE4"

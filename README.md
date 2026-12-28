@@ -13,6 +13,7 @@ Everything used is free.
 | `tools.py` | Weather lookup (Open-Meteo) |
 | `plan.py` | Plan structure and map links |
 | `media.py` | Photos from Wikipedia |
+| `stays.py` | Places to stay from OpenStreetMap |
 | `tests/` | Tests that need no key or network |
 
 ## Put it online (about 5 minutes)
