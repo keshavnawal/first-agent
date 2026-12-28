@@ -28,5 +28,6 @@ If the model name stops working, add `GROQ_MODEL = "..."` to the same secrets.
 
 ## Docs
 - [Product backlog (Excel)](docs/travel-planner-backlog.xlsx)
+- [Version 2 proposal](docs/v2-proposal.md)
 - [Product plan](docs/product-plan.md)
 - [Options considered](docs/decisions.md)
