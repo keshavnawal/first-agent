@@ -169,3 +169,10 @@ def test_links_and_error_code_show_when_the_model_fails(monkeypatch):
     assert not page.exception
     assert any("rate_limit_exceeded" in m.value for m in page.markdown)
     assert any("Quick links for Jaipur" in m.value for m in page.markdown)
+
+
+def test_ten_day_trips_are_kept_and_get_more_room():
+    assert len(plan.clean_plan({"city": "Jaipur", "days": [DAY] * 12})["days"]) == 10
+    ask = lambda text: agent.output_budget([{"role": "user", "content": text}])
+    assert ask("Plan a 10-day trip to Kerala") == 5000
+    assert ask("Plan a 3-day trip to Goa") == 2500

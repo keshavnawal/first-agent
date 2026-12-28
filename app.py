@@ -10,7 +10,7 @@ import streamlit as st
 
 from agent import DEFAULT_MODEL, plain_plan, run_agent
 from media import find_place
-from plan import SLOTS, as_text, end_date, escape, label, map_link, weather_for
+from plan import MAX_DAYS, SLOTS, as_text, end_date, escape, label, map_link, weather_for
 from stays import STYLES, booking_search, find_stays, maps_search
 
 SLOT_ICONS = {"morning": "🌅", "afternoon": "☀️", "evening": "🌙"}
@@ -35,7 +35,7 @@ def setting(name: str, default: str = "") -> str:
 def photos_for(plan: dict) -> dict:
     """One lookup per place plus the city, kept with the message so reruns don't repeat them."""
     city = plan["city"]
-    names = list(dict.fromkeys([city] + [day[s]["place"] for day in plan["days"] for s in SLOTS]))
+    names = list(dict.fromkeys([city] + [day[s]["place"] for day in plan["days"] for s in SLOTS]))[:16]
     with ThreadPoolExecutor(max_workers=2) as pool:  # Wikipedia limits bursts
         return dict(zip(names, pool.map(lambda n: find_place(n, "" if n == city else city), names)))
 
@@ -61,9 +61,10 @@ def show_day(message: dict, plan_id: int, number: int, day: dict, stops: dict) -
     for column, slot in zip(st.columns(len(SLOTS)), SLOTS):
         stop = stops[slot]
         name = stop["place"]
-        if name not in message["photos"]:
+        # Only swapped-in places are looked up here; the rest were fetched with the plan.
+        if name != day[slot]["place"] and name not in message["photos"]:
             message["photos"][name] = find_place(name, city)
-        found = message["photos"][name]
+        found = message["photos"].get(name, {})
         with column, st.container(border=True):
             st.caption(f"{SLOT_ICONS[slot]} {slot.title()}")
             if found.get("image"):
@@ -203,7 +204,7 @@ with st.expander("Plan a new trip", expanded=not history):
         left, right = st.columns(2)
         next_friday = date.today() + timedelta(days=(4 - date.today().weekday()) % 7 or 7)
         start = left.date_input("Start date", next_friday, min_value=date.today())
-        length = right.slider("Days", 1, 5, 3)
+        length = right.slider("Days", 1, MAX_DAYS, 3)
         interests = st.pills(
             "What do you enjoy?", ["Food", "Heritage", "Nature", "Adventure", "Shopping", "Spiritual"],
             selection_mode="multi",

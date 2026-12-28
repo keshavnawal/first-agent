@@ -1,8 +1,9 @@
 """The agent loop: ask the model, run any tool it requests, repeat until it answers."""
 import json
+import re
 from datetime import date, timedelta
 
-from plan import PLAN_TOOL, clean_plan
+from plan import MAX_DAYS, PLAN_TOOL, clean_plan
 from tools import FUNCTIONS, TOOL_SCHEMAS
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -14,7 +15,7 @@ Upcoming dates: {calendar}.
 - You need a destination and roughly when or how many days. If either is missing, ask one short question.
 - Call get_weather for the destination first, then call present_plan with the full plan.
 - When the user asks for a change, call present_plan again with the whole updated plan.
-- Plan at most 5 days. Fit the plan to the weather and keep each note short.
+- Plan at most {max_days} days. For more than 5 days, keep notes very short and leave "alt" empty. Fit the plan to the weather and keep each note short.
 - "This weekend" means the coming Saturday and Sunday; for 3 days, start on Friday.
 - Use well-known, real places. Put only the place name in "place". Never state opening hours or prices.
 - You cannot book anything. Only help with travel."""
@@ -40,20 +41,28 @@ def model_options(model: str) -> dict:
     return {"reasoning_effort": "low"} if model.startswith("openai/gpt-oss") else {}
 
 
+def output_budget(history: list) -> int:
+    """Long trips need more room. Short ones ask for less, to stay inside the free limit."""
+    text = " ".join(m["content"] for m in history[-HISTORY_LIMIT:])
+    days = [int(n) for n in re.findall(r"(\d+)[\s-]*days?\b", text, re.IGNORECASE)]
+    days += [len(re.findall(r"^\d{4}-\d{2}-\d{2}:", text, re.MULTILINE))]
+    return 5000 if max(days) > 5 else 2500
+
+
 def plain_plan(client, history: list, model: str = DEFAULT_MODEL) -> str:
     """Backup when the card version fails: ask for a simple text plan, with no tools."""
     messages = [{"role": "system", "content": "You are a travel planner. Reply with a short day-by-day plan "
                  "with morning, afternoon, evening and one food to try. No tables, no prices or opening hours."}]
     messages += [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_LIMIT:]]
     response = client.chat.completions.create(
-        model=model, messages=messages, max_completion_tokens=2000, **model_options(model))
+        model=model, messages=messages, max_completion_tokens=output_budget(history), **model_options(model))
     return response.choices[0].message.content or "I couldn't write an answer. Please try again."
 
 
 def run_agent(client, history: list, model: str = DEFAULT_MODEL, city: str = "") -> dict:
     """Return {"text": str, "plan": dict or None, "weather": list of tool results}."""
     today = date.today()
-    system = {"role": "system", "content": SYSTEM_PROMPT.format(today=f"{today:%a %d %b %Y}", calendar=calendar(today))}
+    system = {"role": "system", "content": SYSTEM_PROMPT.format(today=f"{today:%a %d %b %Y}", calendar=calendar(today), max_days=MAX_DAYS)}
     messages = [system] + [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_LIMIT:]]
     weather = []
     tools = TOOL_SCHEMAS + [PLAN_TOOL]
@@ -70,7 +79,7 @@ def run_agent(client, history: list, model: str = DEFAULT_MODEL, city: str = "")
             model=model,
             messages=messages,
             tools=tools,
-            max_completion_tokens=2500,
+            max_completion_tokens=output_budget(history),
             **model_options(model),
         )
         reply = response.choices[0].message

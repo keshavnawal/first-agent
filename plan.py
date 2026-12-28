@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from urllib.parse import quote_plus
 
 SLOTS = ("morning", "afternoon", "evening")
+MAX_DAYS = 10
 
 _STOP = {
     "type": "object",
@@ -58,7 +59,7 @@ def clean_plan(raw: dict) -> dict | None:
                 **{s: {key: str(day[s].get(key, "")) if key != "place" else str(day[s]["place"]) for key in ("place", "note", "alt")}
                    for s in SLOTS},
             }
-            for day in raw["days"][:5]
+            for day in raw["days"][:MAX_DAYS]
         ]
         if not days:
             return None
