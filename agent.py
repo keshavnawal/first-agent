@@ -35,12 +35,32 @@ def run_tool(name: str, arguments: str) -> dict:
         return {"error": "Invalid arguments for this tool."}
 
 
-def run_agent(client, history: list, model: str = DEFAULT_MODEL) -> dict:
+def model_options(model: str) -> dict:
+    """Short reasoning keeps each request inside the free per-minute token limit."""
+    return {"reasoning_effort": "low"} if model.startswith("openai/gpt-oss") else {}
+
+
+def plain_plan(client, history: list, model: str = DEFAULT_MODEL) -> str:
+    """Backup when the card version fails: ask for a simple text plan, with no tools."""
+    messages = [{"role": "system", "content": "You are a travel planner. Reply with a short day-by-day plan "
+                 "with morning, afternoon, evening and one food to try. No tables, no prices or opening hours."}]
+    messages += [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_LIMIT:]]
+    response = client.chat.completions.create(
+        model=model, messages=messages, max_completion_tokens=2000, **model_options(model))
+    return response.choices[0].message.content or "I couldn't write an answer. Please try again."
+
+
+def run_agent(client, history: list, model: str = DEFAULT_MODEL, city: str = "") -> dict:
     """Return {"text": str, "plan": dict or None, "weather": list of tool results}."""
     today = date.today()
     system = {"role": "system", "content": SYSTEM_PROMPT.format(today=f"{today:%a %d %b %Y}", calendar=calendar(today))}
     messages = [system] + [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_LIMIT:]]
     weather = []
+    tools = TOOL_SCHEMAS + [PLAN_TOOL]
+    if city:
+        weather.append(FUNCTIONS["get_weather"](city=city))
+        system["content"] += f"\nWeather for {city} is already here, so call present_plan now: {json.dumps(weather[0])}"
+        tools = [PLAN_TOOL]
 
     def reply_with(text="", plan=None):
         return {"text": text, "plan": plan, "weather": weather}
@@ -49,8 +69,9 @@ def run_agent(client, history: list, model: str = DEFAULT_MODEL) -> dict:
         response = client.chat.completions.create(
             model=model,
             messages=messages,
-            tools=TOOL_SCHEMAS + [PLAN_TOOL],
-            max_completion_tokens=3000,
+            tools=tools,
+            max_completion_tokens=2500,
+            **model_options(model),
         )
         reply = response.choices[0].message
 

@@ -115,6 +115,7 @@ def test_page_shows_form_then_plan_cards(monkeypatch):
     monkeypatch.setattr("media.find_place", lambda place, city="": {})
     monkeypatch.setattr("stays.find_stays", lambda city: {"Hostels": [{"name": "Zed Hostel", "stars": "", "website": ""}]})
     monkeypatch.setattr("groq.Groq", lambda api_key: FakeClient([plan_request({"city": "Jaipur", "days": [DAY]})]))
+    monkeypatch.setitem(agent.FUNCTIONS, "get_weather", lambda city: {"forecast": []})
     page = AppTest.from_file("../app.py", default_timeout=20).run()
     page.text_input[0].input("Jaipur")
     page.button[0].click().run()
@@ -149,3 +150,22 @@ def test_stays_are_grouped_and_unnamed_or_unsafe_ones_dropped():
 
 def test_names_cannot_inject_links():
     assert "](http" not in plan.escape("[x](http://bad)")
+
+
+def test_links_and_error_code_show_when_the_model_fails(monkeypatch):
+    import groq
+    import httpx
+
+    def limited(**kwargs):
+        response = httpx.Response(429, request=httpx.Request("POST", "http://test"))
+        raise groq.RateLimitError("x", response=response, body={"error": {"code": "rate_limit_exceeded"}})
+
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setitem(agent.FUNCTIONS, "get_weather", lambda city: {"forecast": []})
+    monkeypatch.setattr("groq.Groq", lambda api_key: NS(chat=NS(completions=NS(create=limited))))
+    page = AppTest.from_file("../app.py", default_timeout=20).run()
+    page.text_input[0].input("Jaipur")
+    page.button[0].click().run()
+    assert not page.exception
+    assert any("rate_limit_exceeded" in m.value for m in page.markdown)
+    assert any("Quick links for Jaipur" in m.value for m in page.markdown)

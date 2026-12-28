@@ -43,10 +43,10 @@ def find_stays(city: str) -> dict:
         found.raise_for_status()
         place = found.json()["results"][0]
         query = (
-            f'[out:json][timeout:20];nwr["tourism"~"^({"|".join(KINDS)})$"]["name"]'
+            f'[out:json][timeout:10];nwr["tourism"~"^({"|".join(KINDS)})$"]["name"]'
             f'(around:8000,{place["latitude"]},{place["longitude"]});out tags 300;'
         )
-        response = requests.post(OVERPASS_URL, data={"data": query}, headers=HEADERS, timeout=25)
+        response = requests.post(OVERPASS_URL, data={"data": query}, headers=HEADERS, timeout=12)
         response.raise_for_status()
         return parse_stays(response.json()["elements"])
     except (requests.RequestException, KeyError, IndexError, ValueError):

@@ -8,7 +8,7 @@ from urllib.parse import quote
 import groq
 import streamlit as st
 
-from agent import DEFAULT_MODEL, run_agent
+from agent import DEFAULT_MODEL, plain_plan, run_agent
 from media import find_place
 from plan import SLOTS, as_text, end_date, escape, label, map_link, weather_for
 from stays import STYLES, booking_search, find_stays, maps_search
@@ -77,6 +77,27 @@ def show_day(message: dict, plan_id: int, number: int, day: dict, stops: dict) -
             if day[slot]["alt"]:
                 st.toggle(f"Swap: {escape(day[slot]['alt'])}", key=f"swap-{plan_id}-{number}-{slot}")
     st.info(f"🍽️ Try: **{escape(day['food'])}**")
+
+
+def show_links(trip: dict) -> None:
+    """Built from the form alone, so these work even when the model or a free service fails."""
+    city = trip["city"]
+    st.markdown(f"##### 🔗 Quick links for {escape(city)}")
+    links = [("🍽️ Local food", maps_search("best local food", city)),
+             ("📸 Things to do", maps_search("top things to do", city))]
+    links += [(name, maps_search(words, city)) for name, words in STYLES.items()]
+    links.append(("💳 Prices on Booking.com", booking_search(city, trip["checkin"], trip["checkout"])))
+    for start in range(0, len(links), 3):
+        for column, (name, url) in zip(st.columns(3), links[start:start + 3]):
+            column.link_button(name, url, width="stretch")
+
+
+def error_note(error) -> str:
+    """A short code to report, without the account details Groq puts in its messages."""
+    body = error.body if isinstance(getattr(error, "body", None), dict) else {}
+    detail = body.get("error") if isinstance(body.get("error"), dict) else body
+    parts = [getattr(error, "status_code", None), detail.get("code") or type(error).__name__]
+    return " (error: " + " ".join(str(p) for p in parts if p) + ")"
 
 
 def show_stays(message: dict, plan_id: int) -> None:
@@ -192,6 +213,10 @@ with st.expander("Plan a new trip", expanded=not history):
         if st.form_submit_button("✨ Plan my trip", type="primary", width="stretch"):
             if city.strip():
                 history.clear()
+                st.session_state["trip_info"] = {
+                    "city": city.strip(), "checkin": start.isoformat(),
+                    "checkout": (start + timedelta(days=length)).isoformat(),
+                }
                 shown = f"🧳 {length} days · {city.strip()} · {start:%a %d %b} · {', '.join(interests) or 'Sightseeing'} · {budget} · {pace}"
                 prompt = (
                     f"Plan a {length}-day trip to {city.strip()} starting {start:%a %d %b %Y}. "
@@ -210,6 +235,10 @@ for index, message in enumerate(history):
     else:
         st.chat_message("assistant").markdown(message["content"])
 
+trip = st.session_state.get("trip_info")
+if history and trip and latest_plan is None:
+    show_links(trip)
+
 if latest_plan is not None:
     for column, (name, request) in zip(st.columns(len(CHANGES)), CHANGES.items()):
         if column.button(name, width="stretch"):
@@ -223,10 +252,20 @@ if prompt:
     if shown and not typed:
         user_message["shown"] = shown
     history.append(user_message)
+    model = setting("GROQ_MODEL", DEFAULT_MODEL)
+    known_city = history[latest_plan]["plan"]["city"] if latest_plan is not None else ""
+    if shown and not typed and st.session_state.get("trip_info"):
+        known_city = known_city or st.session_state["trip_info"]["city"]
     try:
         with st.spinner("Checking the weather and building your plan..."):
             client = groq.Groq(api_key=api_key)
-            result = run_agent(client, history, setting("GROQ_MODEL", DEFAULT_MODEL))
+            try:
+                # A typed message may name a new city, so let the model choose the tool then.
+                result = run_agent(client, history, model, "" if typed else known_city)
+            except groq.BadRequestError as error:
+                logging.exception("Card plan failed, using a text plan")
+                text = plain_plan(client, history, model) + "\n\n_Simple version" + error_note(error) + "_"
+                result = {"text": text, "plan": None, "weather": []}
             reply = {"role": "assistant", "content": result["text"], "plan": result["plan"]}
             if result["plan"]:
                 # A follow-up may not fetch weather again, so keep what we already have.
@@ -239,12 +278,12 @@ if prompt:
                     reply["stays"], reply["stay"] = previous["stays"], previous.get("stay")
                 else:
                     reply["stays"] = find_stays(result["plan"]["city"])
-    except groq.RateLimitError:
-        reply = {"role": "assistant", "content": "The free limit is used up for now. Please wait a minute and try again."}
-    except groq.AuthenticationError:
-        reply = {"role": "assistant", "content": "The Groq key was rejected. Check GROQ_API_KEY in the app's secrets."}
-    except groq.APIError:
+    except groq.RateLimitError as error:
+        reply = {"role": "assistant", "content": "The free limit is used up for now. Wait a minute and try again." + error_note(error)}
+    except groq.AuthenticationError as error:
+        reply = {"role": "assistant", "content": "The Groq key was rejected. Check GROQ_API_KEY in the app's secrets." + error_note(error)}
+    except groq.APIError as error:
         logging.exception("Groq request failed")
-        reply = {"role": "assistant", "content": "Something went wrong reaching the model. Please try again."}
+        reply = {"role": "assistant", "content": "Something went wrong reaching the model. Please try again." + error_note(error)}
     history.append(reply)
     st.rerun()
