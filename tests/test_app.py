@@ -1,10 +1,13 @@
 """Tests with a fake model and fake weather service: no key or network needed."""
+import json
 from types import SimpleNamespace as NS
 
 import requests
 from streamlit.testing.v1 import AppTest
 
 import agent
+import media
+import plan
 import tools
 
 
@@ -31,7 +34,7 @@ def answer(text):
 def test_agent_runs_tool_then_answers(monkeypatch):
     monkeypatch.setitem(agent.FUNCTIONS, "get_weather", lambda city: {"place": city})
     client = FakeClient([tool_request(), answer("Day 1: Amber Fort")])
-    assert agent.run_agent(client, [{"role": "user", "content": "Jaipur"}]) == "Day 1: Amber Fort"
+    assert agent.run_agent(client, [{"role": "user", "content": "Jaipur"}]) ["text"] == "Day 1: Amber Fort"
     tool_message = client.seen[1][-1]
     assert tool_message["role"] == "tool"
     assert "Jaipur" in tool_message["content"]
@@ -39,7 +42,7 @@ def test_agent_runs_tool_then_answers(monkeypatch):
 
 def test_agent_stops_looping():
     client = FakeClient([tool_request("not json")] * agent.MAX_STEPS)
-    assert "too many steps" in agent.run_agent(client, [{"role": "user", "content": "x"}])
+    assert "too many steps" in agent.run_agent(client, [{"role": "user", "content": "x"}])["text"]
 
 
 def test_weather_failure_is_reported_not_raised(monkeypatch):
@@ -77,3 +80,50 @@ def test_model_gets_weekdays_and_no_extra_fields():
     assert agent.calendar(agent.date(2026, 12, 28)).startswith("Tue 29 Dec 2026, Wed 30 Dec 2026")
     assert "Upcoming dates:" in system["content"]
     assert set(user) == {"role", "content"}
+
+
+STOP = {"place": "Amber Fort", "note": "Explore"}
+DAY = {"date": "2027-01-01", "title": "Forts", "morning": STOP, "afternoon": STOP, "evening": STOP, "food": "Kachori"}
+
+
+def plan_request(plan):
+    call = NS(id="call_2", function=NS(name="present_plan", arguments=json.dumps(plan)))
+    return NS(content=None, tool_calls=[call])
+
+
+def test_agent_returns_structured_plan_after_bad_one():
+    client = FakeClient([plan_request({"city": "Jaipur"}), plan_request({"city": "Jaipur", "days": [DAY]})])
+    result = agent.run_agent(client, [{"role": "user", "content": "x"}])
+    assert result["plan"]["days"][0]["morning"]["place"] == "Amber Fort"
+
+
+def test_weather_comes_from_tool_data():
+    results = [{"forecast": ["Fri 01 Jan 2027: 9 to 24 C, rain chance 0%"]}]
+    assert plan.weather_for("2027-01-01", results) == "9 to 24 C, rain chance 0%"
+    assert plan.weather_for("2027-02-01", results) == ""
+
+
+def test_photo_match_rejects_other_places():
+    assert media.matches("Amber Fort", "Amer Fort", "Jaipur") is False
+    assert media.matches("Jal Mahal", "Jal Mahal", "Jaipur")
+    assert not media.matches("City Palace", "Hawa Mahal", "Jaipur")
+
+
+def test_page_shows_form_then_plan_cards(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.setattr("media.find_place", lambda place, city="": {})
+    monkeypatch.setattr("groq.Groq", lambda api_key: FakeClient([plan_request({"city": "Jaipur", "days": [DAY]})]))
+    page = AppTest.from_file("../app.py", default_timeout=20).run()
+    page.text_input[0].input("Jaipur")
+    page.button[0].click().run()
+    assert not page.exception
+    assert any("Amber Fort" in m.value for m in page.markdown)
+    assert "Rainy day" in " ".join(b.label for b in page.button)
+
+
+def test_photo_lookup_reads_image_and_location(monkeypatch):
+    page = {"index": 1, "title": "Hawa Mahal", "fullurl": "u", "thumbnail": {"source": "i"},
+            "coordinates": [{"lat": 26.9, "lon": 75.8}]}
+    monkeypatch.setattr(media.requests, "get", lambda *a, **k: NS(
+        raise_for_status=lambda: None, json=lambda: {"query": {"pages": {"1": page}}}))
+    assert media.find_place("Hawa Mahal", "Jaipur") == {"page": "u", "image": "i", "lat": 26.9, "lon": 75.8}

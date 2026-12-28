@@ -1,16 +1,18 @@
 # Travel planner: my first AI agent
 
-Tell it where and when; it checks the weather and writes a day-by-day plan.
+Fill in a short form; it checks the weather and builds a visual day-by-day plan with photos and map links.
 Everything used is free.
 
 ## How it works
-    you ask -> model asks for get_weather -> our code runs it -> model writes the plan
+    you ask -> model asks for get_weather -> our code runs it -> model calls present_plan -> page draws cards
 
 | File | What it does |
 |---|---|
 | `app.py` | Web chat page (Streamlit) |
 | `agent.py` | The agent loop and instructions |
 | `tools.py` | Weather lookup (Open-Meteo) |
+| `plan.py` | Plan structure and map links |
+| `media.py` | Photos from Wikipedia |
 | `tests/` | Tests that need no key or network |
 
 ## Put it online (about 5 minutes)

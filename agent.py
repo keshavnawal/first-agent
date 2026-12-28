@@ -2,6 +2,7 @@
 import json
 from datetime import date, timedelta
 
+from plan import PLAN_TOOL, clean_plan
 from tools import FUNCTIONS, TOOL_SCHEMAS
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -11,14 +12,16 @@ HISTORY_LIMIT = 6  # recent messages sent back, to stay within free token limits
 SYSTEM_PROMPT = """You are a friendly travel planner for short leisure trips. Today is {today}.
 Upcoming dates: {calendar}.
 - You need a destination and roughly when or how many days. If either is missing, ask one short question.
-- Before writing a plan, call get_weather for the destination.
-- Take weekdays and dates only from the list above. "This weekend" means the coming Saturday and Sunday; for 3 days, start on Friday.
-- Write a day-by-day plan that fits the weather: one heading per day, then Morning, Afternoon and Evening bullets. Keep it concise.
-- No tables and no HTML.
-- Do not state opening hours or prices. Name a restaurant or cafe only if you are confident it exists.
-- If the dates are beyond the forecast, say the weather is not yet known.
-- You cannot book anything or check prices. Remind the user to verify places and opening hours.
-- Only help with travel."""
+- Call get_weather for the destination first, then call present_plan with the full plan.
+- When the user asks for a change, call present_plan again with the whole updated plan.
+- Plan at most 5 days. Fit the plan to the weather and keep each note short.
+- "This weekend" means the coming Saturday and Sunday; for 3 days, start on Friday.
+- Use well-known, real places. Put only the place name in "place". Never state opening hours or prices.
+- You cannot book anything. Only help with travel."""
+
+
+def calendar(today: date) -> str:
+    return ", ".join(f"{today + timedelta(days=n):%a %d %b %Y}" for n in range(1, 17))
 
 
 def run_tool(name: str, arguments: str) -> dict:
@@ -32,27 +35,27 @@ def run_tool(name: str, arguments: str) -> dict:
         return {"error": "Invalid arguments for this tool."}
 
 
-def calendar(today: date) -> str:
-    return ", ".join(f"{today + timedelta(days=n):%a %d %b %Y}" for n in range(1, 17))
-
-
-def run_agent(client, history: list, model: str = DEFAULT_MODEL, used: list | None = None) -> str:
-    """history is a list of {"role": "user"/"assistant", "content": str}."""
+def run_agent(client, history: list, model: str = DEFAULT_MODEL) -> dict:
+    """Return {"text": str, "plan": dict or None, "weather": list of tool results}."""
     today = date.today()
     system = {"role": "system", "content": SYSTEM_PROMPT.format(today=f"{today:%a %d %b %Y}", calendar=calendar(today))}
     messages = [system] + [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_LIMIT:]]
+    weather = []
+
+    def reply_with(text="", plan=None):
+        return {"text": text, "plan": plan, "weather": weather}
 
     for _ in range(MAX_STEPS):
         response = client.chat.completions.create(
             model=model,
             messages=messages,
-            tools=TOOL_SCHEMAS,
-            max_completion_tokens=2500,
+            tools=TOOL_SCHEMAS + [PLAN_TOOL],
+            max_completion_tokens=3000,
         )
         reply = response.choices[0].message
 
         if not reply.tool_calls:
-            return reply.content or "I couldn't write an answer. Please try rephrasing."
+            return reply_with(reply.content or "I couldn't write an answer. Please try rephrasing.")
 
         messages.append(
             {
@@ -69,9 +72,17 @@ def run_agent(client, history: list, model: str = DEFAULT_MODEL, used: list | No
             }
         )
         for call in reply.tool_calls:
-            result = run_tool(call.function.name, call.function.arguments)
-            if used is not None:
-                used.append(result)
+            if call.function.name == PLAN_TOOL["function"]["name"]:
+                try:
+                    plan = clean_plan(json.loads(call.function.arguments))
+                except json.JSONDecodeError:
+                    plan = None
+                if plan:
+                    return reply_with(plan["summary"], plan)
+                result = {"error": "The plan was incomplete. Send every field again."}
+            else:
+                result = run_tool(call.function.name, call.function.arguments)
+                weather.append(result)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
 
-    return "That took too many steps. Please try a simpler request."
+    return reply_with("That took too many steps. Please try a simpler request.")
