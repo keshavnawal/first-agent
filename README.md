@@ -1,10 +1,32 @@
-# first-agent
+# Travel planner: my first AI agent
 
-My first AI agent, built step by step. **Rule: everything stays free**, from the model to hosting.
+Tell it where and when; it checks the weather and writes a day-by-day plan.
+Everything used is free.
 
-## Status
-Building a travel planner. No code yet.
+## How it works
+    you ask -> model asks for get_weather -> our code runs it -> model writes the plan
+
+| File | What it does |
+|---|---|
+| `app.py` | Web chat page (Streamlit) |
+| `agent.py` | The agent loop and instructions |
+| `tools.py` | Weather lookup (Open-Meteo) |
+| `tests/` | Tests that need no key or network |
+
+## Put it online (about 5 minutes)
+1. Create a free key at https://console.groq.com
+2. Sign in at https://share.streamlit.io with GitHub and choose **Create app**.
+3. Repository `keshavnawal/first-agent`, branch `main`, main file `app.py`.
+4. Under **Advanced settings -> Secrets**, add: `GROQ_API_KEY = "your-key"`
+5. Deploy. Never put the key in this repository.
+
+If the model name stops working, add `GROQ_MODEL = "..."` to the same secrets.
+
+## Run on your computer (optional)
+    pip install -r requirements.txt
+    GROQ_API_KEY=your-key streamlit run app.py
 
 ## Docs
+- [Product backlog (Excel)](docs/travel-planner-backlog.xlsx)
 - [Product plan](docs/product-plan.md)
 - [Options considered](docs/decisions.md)
